@@ -1,0 +1,28 @@
+Bambu Control uses Bambu Bar, © 2026 NINA LABS, LLC, under the MIT license.
+https://github.com/clever-mechanisms/bambu-bar
+Revision 177a8d4c5ddcaa8307326aa5d635c6952b6f9e4f
+
+This independent edition adapts the MQTT and camera clients, discovery, status decoding,
+formatting, model profiles, menu glyph and test fixtures. See LICENSE.
+
+Bambu Bar credits ha-bambulab for protocol details, certificates and HMS messages
+(https://github.com/greghesp/ha-bambulab, see ha-bambulab-LICENSE.txt), Bambuddy
+and bambu-cli for community protocol documentation, and Bambu Studio for model
+profiles and filament data.
+
+Bambu Lab, Bambu Studio, AMS and the printer names are trademarks of their owners.
+This software has no affiliation with or endorsement from Bambu Lab.
+
+Catalog provenance
+The bundled model profiles and filament IDs, colour values and product names
+are derived through Bambu Bar from Bambu Studio profile data (AGPL-3.0).
+https://github.com/bambulab/BambuStudio/tree/master/resources/profiles/BBL/filament
+https://github.com/clever-mechanisms/bambu-bar/blob/177a8d4c5ddcaa8307326aa5d635c6952b6f9e4f/shared/scripts/make-filaments.py
+
+The English HMS entries come through Bambu Bar from Bambu Lab's HMS service
+and supplemental ha-bambulab catalogs. The app includes shared entries plus
+model overrides for the P2S, H2D and A1 mini.
+https://github.com/clever-mechanisms/bambu-bar/blob/177a8d4c5ddcaa8307326aa5d635c6952b6f9e4f/shared/scripts/make-hms.py
+
+Third-party data, product names and certificates remain subject to their
+respective owners' terms. See the included MIT license notices for code.
