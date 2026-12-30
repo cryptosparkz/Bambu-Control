@@ -9,7 +9,6 @@ struct UpdateProblem: LocalizedError {
 
 /// Use anonymous HTTPS requests to the public GitHub release assets.
 struct ReleaseClient {
-    private static let releases = URL(string: "https://github.com/cryptosparkz/Bambu-Control/releases/")!
     private let publisher: Curve25519.Signing.PublicKey
 
     init() throws {
@@ -21,15 +20,14 @@ struct ReleaseClient {
     }
 
     func latest() async throws -> AppRelease {
-        let data = try await fetch("latest/download/release.json", limit: 16 * 1024)
+        let data = try await fetch(AppRelease.manifestURL, limit: 16 * 1024)
         return try AppRelease.verified(data) { payload, signature in
             publisher.isValidSignature(signature, for: payload)
         }
     }
 
     func source(for release: AppRelease) async throws -> Data {
-        let path = "download/v\(release.version)/\(release.filename)"
-        let data = try await fetch(path, limit: release.size)
+        let data = try await fetch(release.archiveURL, limit: release.size)
         let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         guard data.count == release.size, digest == release.sha256 else {
             throw UpdateProblem("The download couldn’t be verified. Your installed app is unchanged.")
@@ -37,21 +35,20 @@ struct ReleaseClient {
         return data
     }
 
-    private func fetch(_ filename: String, limit: Int) async throws -> Data {
-        let url = Self.releases.appendingPathComponent(filename)
+    private func fetch(_ url: URL, limit: Int) async throws -> Data {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
         configuration.timeoutIntervalForRequest = 20
         configuration.timeoutIntervalForResource = 90
-        let session = URLSession(configuration: configuration, delegate: ReleaseRedirects(), delegateQueue: nil)
+        let session = URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
         let (stream, response) = try await session.bytes(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-              GitHubReleaseURL.isAllowed(http.url),
+              http.url == url,
               response.expectedContentLength <= Int64(limit) else {
             throw UpdateProblem("The update service is unavailable. Try again later.")
         }
@@ -65,11 +62,11 @@ struct ReleaseClient {
     }
 }
 
-private final class ReleaseRedirects: NSObject, URLSessionTaskDelegate {
+private final class NoRedirects: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest,
                     completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(GitHubReleaseURL.isAllowed(request.url) ? request : nil)
+        completionHandler(nil)
     }
 }

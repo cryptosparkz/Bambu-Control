@@ -125,25 +125,13 @@ final class AppReleaseTests: XCTestCase {
 }
 
 extension AppReleaseTests {
-    func testReleaseURLPolicy() {
-        for address in [
-            "https://github.com/cryptosparkz/Bambu-Control/releases/latest/download/release.json",
-            "https://github.com/cryptosparkz/Bambu-Control/releases/download/v1.8/Bambu-Control-1.8.zip",
-            "https://release-assets.githubusercontent.com/github-production-release-asset/a",
-            "https://objects.githubusercontent.com/a"
-        ] {
-            XCTAssertTrue(GitHubReleaseURL.isAllowed(URL(string: address)))
+    func testReleaseURLsUseFixedOriginAndValidatedVersion() throws {
+        let base = "https://raw.githubusercontent.com/cryptosparkz/Bambu-Control/refs/heads/release-assets/"
+        XCTAssertEqual(AppRelease.manifestURL.absoluteString, base + "release.json")
+        let release = try accept(wrap(payload(["version": "1.8"])))
+        XCTAssertEqual(release.archiveURL.absoluteString, base + "Bambu-Control-1.8.zip")
+        for version in ["../1.8", "1.8?x=1", "1.8#x", "https://example.com/"] {
+            XCTAssertThrowsError(try accept(wrap(payload(["version": version]))))
         }
-        for address in [
-            "http://github.com/cryptosparkz/Bambu-Control/releases/latest",
-            "https://github.com/another/project/releases/download/v1.0/file.zip",
-            "https://release-assets.githubusercontent.com.example.com/file.zip",
-            "https://objects.githubusercontent.com:8080/file.zip",
-            "https://example.com@objects.githubusercontent.com/file.zip",
-            "file:///tmp/file.zip"
-        ] {
-            XCTAssertFalse(GitHubReleaseURL.isAllowed(URL(string: address)))
-        }
-        XCTAssertFalse(GitHubReleaseURL.isAllowed(nil))
     }
 }

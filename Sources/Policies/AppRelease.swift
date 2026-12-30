@@ -106,19 +106,10 @@ struct AppRelease: Decodable, Equatable, Sendable {
     }
 }
 
-/// GitHub redirects latest assets through the tagged release and its asset CDN.
-/// The signature and digest checks still apply to everything downloaded.
-enum GitHubReleaseURL {
-    static func isAllowed(_ url: URL?) -> Bool {
-        guard let url, url.scheme == "https", let host = url.host?.lowercased(),
-              url.user == nil, url.password == nil, url.port == nil || url.port == 443 else { return false }
-        switch host {
-        case "github.com":
-            return url.path.hasPrefix("/cryptosparkz/Bambu-Control/releases/")
-        case "release-assets.githubusercontent.com", "objects.githubusercontent.com":
-            return true
-        default:
-            return false
-        }
-    }
+/// A fixed origin keeps verification independent of GitHub's attachment redirects.
+/// The public release branch holds the signed manifest and versioned source ZIPs.
+extension AppRelease {
+    private static let feed = URL(string: "https://raw.githubusercontent.com/cryptosparkz/Bambu-Control/refs/heads/release-assets/")!
+    static var manifestURL: URL { feed.appendingPathComponent("release.json") }
+    var archiveURL: URL { Self.feed.appendingPathComponent(filename) }
 }
