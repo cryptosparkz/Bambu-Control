@@ -1,4 +1,4 @@
-name: Attach verified files to the draft release
+name: Attach verified files to the release
 on:
   push:
     branches: [release-assets]
@@ -31,12 +31,16 @@ jobs:
           commit=$(python3 -c 'import sys,zipfile; print(zipfile.ZipFile(sys.argv[1]).comment.decode("ascii"))' "$asset")
           [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
           printf 'TAG=v%s\nASSET=%s\nSOURCE_SHA=%s\n' "$version" "$asset" "$commit" >> "$GITHUB_ENV"
-      - name: Attach only to the matching draft without replacing files
+      - name: Attach only to the matching release without replacing files
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish)
-          test "$(jq -r .isDraft <<<"$draft")" = true
-          test "$(jq -r .targetCommitish <<<"$draft")" = "$SOURCE_SHA"
+          release=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish)
+          if [[ "$(jq -r .isDraft <<<"$release")" == true ]]; then
+            target=$(jq -r .targetCommitish <<<"$release")
+          else
+            target=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          fi
+          test "$target" = "$SOURCE_SHA"
           gh release upload "$TAG" "$ASSET" release.json --repo "$GITHUB_REPOSITORY"
