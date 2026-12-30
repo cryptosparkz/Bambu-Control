@@ -21,7 +21,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def external(path):
     path = path.expanduser().resolve()
-    if ROOT in (path, *path.parents) or any((p / ".git").exists() for p in (path, *path.parents)):
+    if ROOT in (path, *path.parents) or any(
+        (p / ".git" / "HEAD").is_file() or (p / ".git").is_file() for p in (path, *path.parents)
+    ):
         raise ValueError("Keep release files and signing keys outside Git checkouts.")
     return path
 
