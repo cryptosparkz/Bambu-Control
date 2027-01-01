@@ -1,16 +1,22 @@
 import AppKit
 import Observation
+import Security
 
 @MainActor @Observable
 final class PrinterNode {
+    enum SavedCodeIssue {
+        case unavailable, missing
+    }
+
     let slot: Slot
     private(set) var config: PrinterConfig?
+    private(set) var savedCodeIssue: SavedCodeIssue?
     private(set) var phase: PrinterConnection.Phase = .idle
     private(set) var monitor = JobMonitor(serial: "")
     private(set) var cloud = false {
         didSet {
             if cloud, case .speed? = pending { endRequest() }
-            if let config { UserDefaults.standard.set(cloud, forKey: "cloud." + config.serial) }
+            if let config { defaults.set(cloud, forKey: "cloud." + config.serial) }
         }
     }
     private(set) var pending: PrinterAction?
@@ -22,9 +28,14 @@ final class PrinterNode {
     @ObservationIgnored private let connection = PrinterConnection()
     @ObservationIgnored private let camera = CameraWindow()
     @ObservationIgnored private var moving = false
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let readSilently: @MainActor (String) throws -> String
 
-    init(_ slot: Slot) {
+    init(_ slot: Slot, defaults: UserDefaults = .standard,
+         readSilently: @escaping @MainActor (String) throws -> String = { try Credentials.readSilently($0) }) {
         self.slot = slot
+        self.defaults = defaults
+        self.readSilently = readSilently
         connection.onPhase = { [weak self] phase in self?.transition(to: phase) }
         connection.onStatus = { [weak self] status, _ in self?.receive(status) }
         connection.onHeartbeat = { [weak self] in
@@ -41,18 +52,21 @@ final class PrinterNode {
     var status: PrinterStatus? { phase == .online ? monitor.status : nil }
     private var key: String { "printer." + slot.rawValue }
     var linkTitle: String {
+        if let savedCodeIssue { return savedCodeIssue == .missing ? "Needs code" : "Needs access" }
         switch phase {
-        case .idle: config == nil ? "Set up" : "Offline"
-        case .connecting: "Connecting"
-        case .online: "Connected"
-        case .unauthorized: "Code rejected"
-        case .certificate: "Identity mismatch"
-        case .offline: "Offline"
-        case .localNetworkDenied: "No LAN access"
+        case .idle: return config == nil ? "Set up" : "Offline"
+        case .connecting: return "Connecting"
+        case .online: return "Connected"
+        case .unauthorized: return "Code rejected"
+        case .certificate: return "Identity mismatch"
+        case .offline: return "Offline"
+        case .localNetworkDenied: return "No LAN access"
         }
     }
 
     var linkDetail: String {
+        if savedCodeIssue == .missing { return "Enter the printer’s access code in Settings → Printers." }
+        if savedCodeIssue == .unavailable { return "To use the saved code, click Connect in Settings → Printers." }
         switch phase {
         case .idle: return config == nil ? "Connect over your local network." : "Check the saved access code."
         case .connecting: return "Waiting for a live report…"
@@ -92,22 +106,28 @@ final class PrinterNode {
     }
 
     func restore() {
-        guard let data = UserDefaults.standard.data(forKey: key),
+        guard let data = defaults.data(forKey: key),
               let saved = try? JSONDecoder().decode(PrinterConfig.self, from: data),
               slot.accepts(saved.serial), LAN.isAddress(saved.host), saved.modelCode == slot.code else { return }
         config = saved
-        cloud = UserDefaults.standard.bool(forKey: "cloud." + saved.serial)
+        cloud = defaults.bool(forKey: "cloud." + saved.serial)
         refresh()
     }
 
     func refresh() {
         guard let config else { return }
         notice = nil
-        if phase == .idle {
-            do { start(config, code: try Credentials.read(config.serial), cloud: cloud) }
-            catch { notice = error.localizedDescription }
-        } else {
+        if connection.sessionCode(for: config.serial) != nil {
             connection.refresh()
+            return
+        }
+        do {
+            start(config, code: try readSilently(config.serial), cloud: cloud)
+        } catch let error as Credentials.Failure where error.status == errSecItemNotFound || error.status == errSecDecode {
+            savedCodeIssue = .missing
+        } catch {
+            // A locked Keychain or a new app signature must not open a dialog.
+            savedCodeIssue = .unavailable
         }
     }
 
@@ -115,7 +135,7 @@ final class PrinterNode {
         guard slot.accepts(serial), LAN.isAddress(host), config == nil || config?.serial == serial else {
             throw PairingFailure("This is a different printer. Check its model and IP address.")
         }
-        let access = try code.isEmpty ? Credentials.read(serial) : code
+        let access = try code.isEmpty ? (connection.sessionCode(for: serial) ?? Credentials.readForConnect(serial)) : code
         guard !access.isEmpty, access.utf8.count <= 128 else { throw PairingFailure("Check your printer access code.") }
         if !code.isEmpty { try Credentials.save(access, for: serial) }
         let saved = PrinterConfig(host: host, serial: serial, name: slot.rawValue, modelCode: slot.code)
@@ -127,10 +147,11 @@ final class PrinterNode {
         camera.close()
         connection.stop()
         notice = nil
+        savedCodeIssue = nil
         config = saved
         self.cloud = cloud
         monitor = JobMonitor(serial: saved.serial)
-        UserDefaults.standard.set(try? JSONEncoder().encode(saved), forKey: key)
+        defaults.set(try? JSONEncoder().encode(saved), forKey: key)
         connection.start(saved, accessCode: code)
     }
 
@@ -140,9 +161,10 @@ final class PrinterNode {
         connection.stop()
         camera.close()
         endRequest()
-        UserDefaults.standard.removeObject(forKey: key)
-        UserDefaults.standard.removeObject(forKey: "cloud." + config.serial)
+        defaults.removeObject(forKey: key)
+        defaults.removeObject(forKey: "cloud." + config.serial)
         self.config = nil
+        savedCodeIssue = nil
         notice = nil
         cloud = false
         monitor = JobMonitor(serial: "")
@@ -166,16 +188,24 @@ final class PrinterNode {
             defer { moving = false }
             let answer = await PrinterIdentity.serial(host: printer.host)
             guard case .success(let serial) = answer, serial == saved.serial, config == saved,
-                  phase != .online, let access = try? Credentials.read(serial) else { return }
+                  phase != .online, phase != .unauthorized else { return }
             saved.host = printer.host
-            start(saved, code: access, cloud: printer.connectMode?.lowercased() == "cloud" || cloud)
+            let useCloud = printer.connectMode?.lowercased() == "cloud" || cloud
+            guard let access = connection.sessionCode(for: serial) else {
+                // Keep the verified address for Connect. Discovery never reads Keychain.
+                config = saved
+                cloud = useCloud
+                defaults.set(try? JSONEncoder().encode(saved), forKey: key)
+                return
+            }
+            start(saved, code: access, cloud: useCloud)
         }
     }
 
     func openCamera() {
-        guard let config, status?.liveViewEnabled != false, status != nil else { return }
-        do { camera.show(config: config, accessCode: try Credentials.read(config.serial)) }
-        catch { notice = error.localizedDescription }
+        guard let config, status?.liveViewEnabled != false, status != nil,
+              let access = connection.sessionCode(for: config.serial) else { return }
+        camera.show(config: config, accessCode: access)
     }
 
     /// A button owns one node and captures its target at render time. Stop must

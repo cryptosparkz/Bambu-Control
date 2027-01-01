@@ -4,7 +4,7 @@
 
 Monitor a Bambu Lab **P2S**, **H2D** or **A1 mini** from the macOS menu bar. See the percentage and estimated finish time for each active print, then click the printer icon for temperatures, layer counts, filament and controls. Bambu Studio can stay closed.
 
-**[Download Bambu Control 1.8](https://raw.githubusercontent.com/cryptosparkz/Bambu-Control/refs/heads/release-assets/Bambu-Control-1.8.zip)** · [Releases](https://github.com/cryptosparkz/Bambu-Control/releases) · [Source ZIP](https://github.com/cryptosparkz/Bambu-Control/archive/refs/heads/main.zip) · [Pairing and firmware guide](Compatibility.md)
+**[Download Bambu Control 1.8.1](https://raw.githubusercontent.com/cryptosparkz/Bambu-Control/refs/heads/release-assets/Bambu-Control-1.8.1.zip)** · [Releases](https://github.com/cryptosparkz/Bambu-Control/releases) · [Source ZIP](https://github.com/cryptosparkz/Bambu-Control/archive/refs/heads/main.zip) · [Pairing and firmware guide](Compatibility.md)
 
 ## Install
 
@@ -37,6 +37,8 @@ For first-time setup, compare a card with the printer display before using any c
 ## Privacy and updates
 
 Discovery uses local UDP. Each printer connection uses MQTT over TLS, checks a bundled Bambu certificate authority and verifies the printer’s serial number. The Mac stores access codes in the login Keychain and connection details in local preferences. Job names are used in memory to detect a new print and are omitted from the dashboard and notifications.
+
+Bambu Control checks saved codes silently at launch and reuses each connection’s code after sleep. If a printer shows **Needs access**, unlock your Mac and click the printer’s refresh button. If it still needs access, open **Settings → Printers**, select that printer, leave the code blank and click **Connect**. macOS may request permission for this build. If you trust this copy, **Always Allow** remembers access to that printer’s saved code. If you see **Needs code**, enter the access code shown on the printer.
 
 **Check for Updates** requests the signed manifest from the public GitHub `release-assets` branch only when you click it. If an update is available, **Install & Restart** downloads the public source ZIP, verifies its signature metadata, size and SHA-256 digest, then builds and checks it locally. The app does not send printer information or access codes to GitHub. Updates affect the Mac app only. A short monitoring gap occurs during restart.
 

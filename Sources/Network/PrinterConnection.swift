@@ -58,6 +58,13 @@ final class PrinterConnection {
         client?.disconnect()
     }
 
+    /// Reuse the MQTT session's code across sleep and verified IP changes.
+    /// A stopped session or a different printer must never supply a code.
+    func sessionCode(for serial: String) -> String? {
+        guard config?.serial == serial, !accessCode.isEmpty else { return nil }
+        return accessCode
+    }
+
     func start(_ config: PrinterConfig, accessCode: String) {
         stop()
         guard LAN.isAddress(config.host), PrinterConfig.isSerial(config.serial) else {

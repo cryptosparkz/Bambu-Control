@@ -48,7 +48,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             UserDefaults.standard.set(Int(Date().timeIntervalSince1970), forKey: "LastMenuReady")
         }
         fleet.start()
+        let center = NSWorkspace.shared.notificationCenter
+        for event in [NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            center.addObserver(self, selector: #selector(retrySavedCodes(_:)), name: event, object: nil)
+        }
         if fleet.printers.allSatisfy({ $0.config == nil }) { openSettings() }
+    }
+
+    @objc private func retrySavedCodes(_ notification: Notification) {
+        // Normal sessions already reconnect on wake using their in-memory code.
+        for node in fleet.printers where node.savedCodeIssue == .unavailable {
+            node.refresh()
+        }
     }
 
     private func refreshMenu() {

@@ -109,7 +109,8 @@ private struct PairingView: View {
                     }
                     GridRow {
                         Text("Access code")
-                        SecureField(node.config == nil ? "Enter on this Mac" : "Keep saved code", text: $code)
+                        SecureField(node.config == nil || node.savedCodeIssue == .missing
+                                    ? "Enter on this Mac" : "Keep saved code", text: $code)
                     }
                 }
                 .textFieldStyle(.roundedBorder)
@@ -136,7 +137,7 @@ private struct PairingView: View {
                     if checking != nil { ProgressView().controlSize(.small) }
                     Button("Connect", action: connect)
                         .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                        .disabled(host.isEmpty || (code.isEmpty && node.config == nil))
+                        .disabled(host.isEmpty || (code.isEmpty && (node.config == nil || node.savedCodeIssue == .missing)))
                 }.disabled(checking != nil)
             }.padding(.horizontal, 2).padding(.bottom, 6)
         }
@@ -165,6 +166,12 @@ private struct PairingView: View {
     @ViewBuilder private var feedback: some View {
         if let error = failure ?? node.notice {
             Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+        } else if node.savedCodeIssue == .unavailable && code.isEmpty {
+            Text("Leave the code blank and click Connect to use the saved code. macOS may ask for permission.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        } else if node.savedCodeIssue == .missing && code.isEmpty {
+            Text("Enter the access code from your printer, then click Connect.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         } else if fleet.blocked && node.status == nil {
             Text("Allow Bambu Control in System Settings → Privacy & Security → Local Network.")
                 .foregroundStyle(.orange)
